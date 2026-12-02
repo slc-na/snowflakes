@@ -14,15 +14,17 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use sysinfo::System;
+use tauri::Manager;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::UpdaterExt;
 
+mod config;
+mod http;
+mod logger;
 mod oauth;
 mod sftp;
 mod ssh;
 mod store;
-mod config;
-mod http;
 
 #[derive(Serialize)]
 struct SystemStats {
@@ -97,9 +99,13 @@ pub fn run() {
             .build(),
         )
         .setup(|app| {
+            if let Ok(log_dir) = app.path().app_log_dir() {
+                logger::init(log_dir);
+            }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = update(handle.clone()).await {
+                    logger::error(&format!("GET updater/latest - update failed: {}", e));
                     let _ = handle
                         .dialog()
                         .message(format!("Update Error: {}", e))
@@ -154,10 +160,15 @@ pub fn run() {
 }
 
 async fn update(app: tauri::AppHandle) -> tauri_plugin_updater::Result<()> {
+    logger::log("GET updater/latest - checking for updates");
     if let Some(update) = app.updater()?.check().await? {
         let mut downloaded = 0;
         // 1. Show a confirmation dialog
         let update_version = update.version.clone();
+        logger::log(&format!(
+            "GET updater/latest - update available ({})",
+            update_version
+        ));
         let yes = app
             .dialog()
             .message(format!(
@@ -168,6 +179,10 @@ async fn update(app: tauri::AppHandle) -> tauri_plugin_updater::Result<()> {
             .buttons(MessageDialogButtons::YesNo)
             .blocking_show();
         if yes {
+            logger::log(&format!(
+                "Updater - downloading and installing {}",
+                update_version
+            ));
             update
                 .download_and_install(
                     |chunk_length, content_length| {
@@ -179,9 +194,17 @@ async fn update(app: tauri::AppHandle) -> tauri_plugin_updater::Result<()> {
                     },
                 )
                 .await?;
+            logger::log(&format!("Updater - installed {}", update_version));
             println!("update installed");
             app.restart();
+        } else {
+            logger::warning(&format!(
+                "Updater - user declined update ({})",
+                update_version
+            ));
         }
+    } else {
+        logger::log("GET updater/latest - up to date");
     }
     Ok(())
 }

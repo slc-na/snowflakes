@@ -6,6 +6,7 @@ use crate::config::env::load_backend_url;
 use crate::http::request::get_request;
 use crate::http::request::post_request;
 use crate::http::request::put_request;
+use crate::logger;
 
 // GET method 
 #[tauri::command]
@@ -28,6 +29,7 @@ pub async fn get_shell(window: Window) -> Result<Value, String> {
                 Ok(json) => json,
                 Err(e) => {
                     eprintln!("Failed to parse JSON string: {}", e);
+                    logger::error(&format!("GET {} - failed to parse JSON: {}", full_url, e));
                     return Err("Failed to parse JSON".into());
                 }
             };

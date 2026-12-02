@@ -7,6 +7,7 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::config::env::load_guacamole_url;
+use crate::logger;
 
 #[derive(Deserialize)]
 struct GuacamoleTokenResponse {
@@ -33,12 +34,17 @@ pub async fn guacamole_login(
     params.insert("username", username);
     params.insert("password", password);
 
+    logger::log(&format!("POST {} - sending request", url));
+
     let response = client
         .post(&url)
         .form(&params)
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            logger::error(&format!("POST {} - request error: {}", url, e));
+            e.to_string()
+        })?;
 
     let status = response.status();
     if !status.is_success() {
@@ -47,14 +53,20 @@ pub async fn guacamole_login(
             .await
             .unwrap_or_else(|_| "Failed to read error response".to_string());
         eprintln!("Guacamole login failed with status {}: {}", status, text);
+        logger::error(&format!("POST {} - {}: {}", url, status, text));
         return Err(format!("Guacamole login failed with status {}: {}", status, text));
     }
 
     let body = response
         .json::<GuacamoleTokenResponse>()
         .await
-        .map_err(|e| format!("Failed to parse Guacamole response: {}", e))?;
+        .map_err(|e| {
+            let msg = format!("Failed to parse Guacamole response: {}", e);
+            logger::error(&format!("POST {} - {}", url, msg));
+            msg
+        })?;
 
+    logger::log(&format!("POST {} - {}", url, status));
     Ok(body.auth_token)
 }
 

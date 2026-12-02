@@ -15,9 +15,10 @@ use crate::config::env::{
     load_state
 };
 use crate::http::account::get_user_detail;
-use crate::oauth::token::get_refresh_token;
 use crate::http::account::send_request_access_token;
 use crate::http::account::send_request_with_refresh_token;
+use crate::logger;
+use crate::oauth::token::get_refresh_token;
 
 #[tauri::command]
 pub fn open_oauth_login() -> Result<String, String> {
@@ -55,9 +56,11 @@ pub async fn oauth_is_authenticated(window: Window) -> bool {
     }
 
     eprintln!("Failed to retrieve user info. Attempting to use refresh token...");
+    logger::warning("OAuth check - user info failed, attempting token refresh");
 
     let Ok(refresh_token) = get_refresh_token().await else {
         eprintln!("No refresh token found to perform a refresh.");
+        logger::error("OAuth check - no refresh token found");
         return false;
     };
 
@@ -72,6 +75,7 @@ pub async fn oauth_is_authenticated(window: Window) -> bool {
 
     let Ok(json) = serde_json::from_str::<serde_json::Value>(&refresh_text) else {
         eprintln!("Failed to parse refresh token response as JSON.");
+        logger::error("POST oauth/token (grant_type=refresh_token) - failed to parse JSON response");
         return false;
     };
 
@@ -80,6 +84,7 @@ pub async fn oauth_is_authenticated(window: Window) -> bool {
 
     let Some(valid_new_access) = new_access_token else {
         eprintln!("Access token not found in the refresh response.");
+        logger::error("POST oauth/token (grant_type=refresh_token) - access_token missing in response");
         return false; // Cannot proceed without a new access token
     };
 
@@ -97,6 +102,7 @@ pub async fn oauth_is_authenticated(window: Window) -> bool {
         }
     } else {
         eprintln!("Warning: No new refresh token provided in the response.");
+        logger::warning("POST oauth/token (grant_type=refresh_token) - no new refresh token in response");
     }
 
     match get_user_detail(valid_new_access).await {
@@ -106,6 +112,7 @@ pub async fn oauth_is_authenticated(window: Window) -> bool {
         }
         Err(e) => {
             eprintln!("Failed to retrieve user info even with the new access token: {}", e);
+            logger::error(&format!("OAuth check - failed to verify new access token: {}", e));
             false
         }
     }
@@ -138,6 +145,7 @@ pub async fn handle_oauth_callback(window: Window, raw_url: String) {
 
     let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else {
         eprintln!("Failed to parse token response as JSON.");
+        logger::error("POST oauth/token (grant_type=authorization_code) - failed to parse JSON response");
         return;
     };
 
@@ -150,10 +158,12 @@ pub async fn handle_oauth_callback(window: Window, raw_url: String) {
         }
     } else {
         eprintln!("Refresh token not found in response.");
+        logger::warning("POST oauth/token (grant_type=authorization_code) - refresh_token missing in response");
     }
 
     let Some(access_token) = json.get("access_token").and_then(|v| v.as_str()) else {
         eprintln!("Access token not found in response.");
+        logger::error("POST oauth/token (grant_type=authorization_code) - access_token missing in response");
         return;
     };
 
@@ -210,6 +220,7 @@ pub async fn extract_access_refresh_token_from_response(
     
     let Ok(json) = serde_json::from_str::<serde_json::Value>(&refresh_text) else {
         eprintln!("Failed to parse refresh token response as JSON.");
+        logger::error("POST oauth/token (grant_type=refresh_token) - failed to parse JSON response");
         return Err("Failed to parse refresh token response".into());
     };
 
@@ -218,6 +229,7 @@ pub async fn extract_access_refresh_token_from_response(
 
     let Some(valid_new_access) = new_access_token else {
         eprintln!("Access token not found in the refresh response.");
+        logger::error("POST oauth/token (grant_type=refresh_token) - access_token missing in response");
         return Err("Failed to obtain new access token".into());
     };
 
@@ -237,6 +249,7 @@ pub async fn extract_access_refresh_token_from_response(
         }
     } else {
         eprintln!("Warning: No new refresh token provided in the response.");
+        logger::warning("POST oauth/token (grant_type=refresh_token) - no new refresh token in response");
     }
 
     Ok(())
