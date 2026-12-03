@@ -74,6 +74,7 @@ pub fn run() {
     let metric_state = MetricsState(Mutex::new(System::new()));
     let ssh_state = SshEngine(Arc::new(Mutex::new(HashMap::new())));
 
+    dotenvy::dotenv_override().ok();
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_store::Builder::new().build())
