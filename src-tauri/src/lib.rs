@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use sysinfo::System;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 use tauri_plugin_updater::UpdaterExt;
 
@@ -33,6 +33,13 @@ struct SystemStats {
 }
 
 struct MetricsState(Mutex<System>);
+struct UpdaterErrorState(Mutex<Option<String>>);
+
+#[tauri::command]
+fn take_updater_error(state: tauri::State<'_, UpdaterErrorState>) -> Option<String> {
+    state.0.lock().ok().and_then(|mut err| err.take())
+}
+
 #[tauri::command]
 fn get_system_stats(state: tauri::State<'_, MetricsState>) -> SystemStats {
     let mut sys = state.0.lock().unwrap();
@@ -99,6 +106,7 @@ pub fn run() {
             })
             .build(),
         )
+        .manage(UpdaterErrorState(Mutex::new(None)))
         .setup(|app| {
             if let Ok(log_dir) = app.path().app_log_dir() {
                 logger::init(log_dir);
@@ -106,12 +114,12 @@ pub fn run() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = update(handle.clone()).await {
-                    logger::error(&format!("GET updater/latest - update failed: {}", e));
-                    let _ = handle
-                        .dialog()
-                        .message(format!("Update Error: {}", e))
-                        .title("Updater Debug")
-                        .blocking_show();
+                    let err_msg = e.to_string();
+                    logger::error(&format!("GET updater/latest - update failed: {}", err_msg));
+                    if let Ok(mut pending) = handle.state::<UpdaterErrorState>().0.lock() {
+                        *pending = Some(err_msg.clone());
+                    }
+                    let _ = handle.emit("updater-error", err_msg);
                 }
             });
             Ok(())
@@ -122,11 +130,11 @@ pub fn run() {
         .manage(SftpEngine(Arc::new(Mutex::new(HashMap::new()))))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_oauth::init())
         .invoke_handler(tauri::generate_handler![
             greet,
             get_system_stats,
+            take_updater_error,
             start_ssh_session,
             send_ssh_input,
             resize_ssh_pty,

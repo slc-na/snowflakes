@@ -15,8 +15,10 @@
 	import "../layout.css";
 	import TitleBar from "../components/TitleBar.svelte";
 	import SessionTabBar from "../components/terminal/SessionTabBar.svelte";
-	import { Toaster } from 'svelte-sonner';
+	import { Toaster, toast } from 'svelte-sonner';
 	import { onMount } from "svelte";
+	import { invoke } from "@tauri-apps/api/core";
+	import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 	import { loadAppZoom, applyAppZoom, incrementAppZoom, resetAppZoom } from "$lib/appZoom";
 
 	const menus = [
@@ -38,6 +40,43 @@
 
 		appZoom = loadAppZoom();
 		applyAppZoom(appZoom);
+
+		let active = true;
+		let unlistenUpdaterError: UnlistenFn | null = null;
+		let updaterErrorShown = false;
+
+		const showUpdaterError = (message: string) => {
+			if (!message || updaterErrorShown) return;
+			updaterErrorShown = true;
+			toast.error(`Update check failed: ${message}`);
+		};
+
+		(async () => {
+			try {
+				const unlisten = await listen<string>("updater-error", (event) => {
+					showUpdaterError(event.payload);
+				});
+				if (!active) {
+					unlisten();
+					return;
+				}
+				unlistenUpdaterError = unlisten;
+
+				const pendingError = await invoke<string | null>("take_updater_error");
+				if (active && pendingError) {
+					showUpdaterError(pendingError);
+				}
+			} catch (err) {
+				console.error("Failed to attach updater error listener:", err);
+			}
+		})();
+
+		return () => {
+			active = false;
+			if (unlistenUpdaterError) {
+				unlistenUpdaterError();
+			}
+		};
 	});
 
 	function isSessionPage() {
