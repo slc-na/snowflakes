@@ -7,6 +7,7 @@ use crate::config::env::{
 use crate::logger;
 use reqwest::Client;
 use std::collections::HashMap;
+use std::time::Duration;
 
 pub async fn send_request_access_token(client: &Client, code: &str) -> Result<String, String> {
     println!(
@@ -33,6 +34,7 @@ pub async fn send_request_access_token(client: &Client, code: &str) -> Result<St
 
     let response = client
         .post(&url)
+        .timeout(Duration::from_secs(5))
         .form(&params)
         .send()
         .await;
@@ -81,6 +83,7 @@ pub async fn get_user_detail(access_token: &str) -> Result<serde_json::Value, St
     let client = reqwest::Client::new();
     let response = client
         .get(&url)
+        .timeout(Duration::from_secs(5))
         .bearer_auth(access_token)
         .send()
         .await
@@ -136,6 +139,7 @@ pub async fn send_request_with_refresh_token(client: &Client, refresh_token: &st
 
     let response = client
         .post(&url)
+        .timeout(Duration::from_secs(5))
         .form(&params)
         .send()
         .await;

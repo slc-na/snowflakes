@@ -51,8 +51,16 @@ pub async fn oauth_is_authenticated(window: Window) -> bool {
 
     println!("Access token found: {}", access_token);
 
-    if get_user_detail(&access_token).await.is_ok() {
-        return true; 
+    match get_user_detail(&access_token).await {
+        Ok(_) => return true,
+        Err(e) if !e.contains("HTTP 401") => {
+            logger::warning(&format!(
+                "OAuth check - accounts server unreachable ({}), allowing cached session",
+                e
+            ));
+            return true;
+        }
+        Err(_) => {}
     }
 
     eprintln!("Failed to retrieve user info. Attempting to use refresh token...");
@@ -66,9 +74,16 @@ pub async fn oauth_is_authenticated(window: Window) -> bool {
 
     println!("Refresh token found: {}", refresh_token);
 
-    let Ok(refresh_text) = send_request_with_refresh_token(client.inner(), &refresh_token).await else {
-        eprintln!("Failed to get a response from the refresh token request.");
-        return false;
+    let refresh_text = match send_request_with_refresh_token(client.inner(), &refresh_token).await {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("Failed to get a response from the refresh token request: {}", e);
+            logger::warning(&format!(
+                "OAuth check - refresh endpoint unreachable ({}), allowing cached session",
+                e
+            ));
+            return true;
+        }
     };
 
     println!("Access token response from refresh token: {}", refresh_text);
