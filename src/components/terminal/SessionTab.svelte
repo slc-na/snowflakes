@@ -1,14 +1,23 @@
 <script lang="ts">
+    import { onDestroy, onMount } from "svelte";
+    import { listen } from "@tauri-apps/api/event";
+    import { Menu } from "@tauri-apps/api/menu";
+
     type SessionStatus = "connected" | "connecting" | "disconnected" | "error";
 
     export let id: string;
     export let label: string = "New Session";
     export let status: SessionStatus = "disconnected";
+    export let kind: "ssh" | "sftp" | "guacamole" = "ssh";
     export let active: boolean = false;
     export let hasActivity: boolean = false;
 
     export let onselect: (id: string) => void = () => {};
     export let onclose: (id: string) => Promise<void> = async () => {};
+    export let onduplicate: (id: string) => Promise<void> = async () => {};
+
+    let menuPromise : any;
+    let unlistenPromise : any;
 
     function handleClick(): void {
         onselect(id);
@@ -30,9 +39,24 @@
         }
     }
 
+    function handleDuplicate(){
+        onduplicate(id)
+    }
+
+
+    // Pas status "connected", warna dotnya dibedain per protocol (ssh/sftp/guacamole)
+    // supaya kelihatan bedanya di tab bar. Status connecting/error/disconnected tetep
+    // pake warna semantic biasa.
+    $: kindColor =
+        kind === "sftp"
+            ? "var(--sf-accent, #4fc3f7)"
+            : kind === "guacamole"
+              ? "#a78bfa"
+              : "var(--sf-status-online)";
+
     $: statusColor =
         status === "connected"
-            ? "var(--sf-status-online)"
+            ? kindColor
             : status === "connecting"
               ? "var(--sf-status-warning)"
               : status === "error"
@@ -47,6 +71,52 @@
               : status === "error"
                 ? "error"
                 : "offline";
+
+
+    onMount(() => {
+        // 1. Initialize the native menu
+        menuPromise = Menu.new({
+        items: [
+            { id: "session_menu_duplicate", text: "Duplicate", action: handleDuplicate },
+            { id: "session_menu_close", text: "Close", action: () => handleClose(undefined) }
+        ],
+        });
+
+        // 2. Listen for menu selection events globally
+        unlistenPromise = listen("menu-event", (event) => {
+        const payload = event.payload;
+        
+        // Filter events by prefix to ensure they belong to this context menu
+        if (typeof payload === "string" && payload.startsWith("ctx")) {
+            switch (payload) {
+            case "ctx_option1":
+                console.log("Option 1 clicked");
+                break;
+            case "ctx_option2":
+                console.log("Option 2 clicked");
+                break;
+            default:
+                console.log("Unimplemented menu id:", payload);
+            }
+        }
+        });
+    });       
+    
+    // 3. Cleanup the event listener on component destroy
+    onDestroy(async () => {
+        if (unlistenPromise) {
+        const unlisten = await unlistenPromise;
+        unlisten();
+        }
+    });
+
+    async function handleContextMenu(event : MouseEvent) {
+        console.log()
+        event.preventDefault(); // Prevent the default browser context menu
+        const menu = await menuPromise;
+        menu.popup(); // Trigger the Tauri native popup
+    }
+
 </script>
 
 <button
@@ -62,6 +132,7 @@
     title="{label} — {statusLabel}"
     on:click={handleClick}
     on:keydown={handleKeydown}
+    on:contextmenu={handleContextMenu}
 >
     <!-- Status dot with pulse for connecting -->
     <span
@@ -77,7 +148,27 @@
 
     <!-- Tab content -->
     <span class="tab-body">
-        <span class="tab-label">{label}</span>
+        <span class="tab-label">
+            <span class="kind-icon" class:kind-sftp={kind === "sftp"} class:kind-guacamole={kind === "guacamole"} aria-hidden="true">
+                {#if kind === "sftp"}
+                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                    </svg>
+                {:else if kind === "guacamole"}
+                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <rect x="2" y="3" width="20" height="14" rx="2" />
+                        <line x1="8" y1="21" x2="16" y2="21" />
+                        <line x1="12" y1="17" x2="12" y2="21" />
+                    </svg>
+                {:else}
+                    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <polyline points="4 17 10 11 4 5" />
+                        <line x1="12" y1="19" x2="20" y2="19" />
+                    </svg>
+                {/if}
+            </span>
+            {label}
+        </span>
     </span>
 
     <!-- Activity indicator -->
@@ -200,6 +291,9 @@
     }
 
     .tab-label {
+        display: flex;
+        align-items: center;
+        gap: 4px;
         font-size: 12px;
         font-weight: 500;
         overflow: hidden;
@@ -207,6 +301,21 @@
         line-height: 1.3;
         color: inherit;
         letter-spacing: 0.01em;
+    }
+
+    .kind-icon {
+        display: flex;
+        align-items: center;
+        flex-shrink: 0;
+        opacity: 0.75;
+    }
+
+    .kind-icon.kind-sftp {
+        color: var(--sf-accent, #4fc3f7);
+    }
+
+    .kind-icon.kind-guacamole {
+        color: #a78bfa;
     }
 
     .activity-dot {

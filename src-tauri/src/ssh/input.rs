@@ -1,4 +1,5 @@
 use crate::ssh::ssh_engine::SshEngine;
+use crate::ssh::ssh_instance::ChannelMessage;
 
 #[tauri::command]
 pub fn send_ssh_input(
@@ -12,8 +13,8 @@ pub fn send_ssh_input(
         println!("Sending input: {}", input);
         instance
             .tx
-            .send(format!("{}", input))
-            .map_err(|e| e.to_string())?;
+            .send(ChannelMessage::Input(input))
+            .map_err(|e| println!("Send SSh Input fail : {}", e.to_string()));
         Ok(())
     } else {
         Err("Session not found".into())

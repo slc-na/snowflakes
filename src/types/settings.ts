@@ -1,8 +1,7 @@
 export type SnowflakesSettings = {
     bastionIp: string;
     sshTemplate: string;
-    apiKey: string;
-    backendUrl: string;
+    fontSize: number;
 };
 
 export type SessionInfo = {
@@ -10,6 +9,7 @@ export type SessionInfo = {
     username: string;
     password?: string;
     targetIp: string;
+    port?: number;
     bastionIp: string;
     label: string;
     connectedAt: number;
@@ -21,8 +21,10 @@ export type DefaultAccount = {
 };
 
 export const DEFAULT_SETTINGS: SnowflakesSettings = {
-    bastionIp: "",
-    sshTemplate: "ssh -t {username}@{bastion} ssh {username}@{target}",
-    apiKey: "",
-    backendUrl: "",
+    bastionIp: "10.22.77.248",
+    // target = target IP
+    // type = "ssh" or "exec"
+    // exec = custom bash script
+    sshTemplate: "ssh -t {username}@{bastion_ip} target={target} port={port}",
+    fontSize: 13
 };

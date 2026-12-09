@@ -1,9 +1,10 @@
 <script lang="ts">
     import { onMount } from "svelte";
     import { goto } from "$app/navigation";
+    import { page } from "$app/stores";
 
     import type { SessionInfo } from "../../types/settings";
-    import { loadAllSessions, deleteSessionInfo } from "../../controller/local";
+    import { loadAllSessions, loadSessionInfo, deleteSessionInfo } from "../../controller/local";
     import { reconnectToSession } from "../../controller/ssh";
     import { deleteSessionPass } from "../../controller/vault";
     import { clearTerminalState } from "../../controller/session";
@@ -113,6 +114,19 @@
     onMount(async () => {
         try {
             sessions = await loadAllSessions();
+
+            const key = $page.url.searchParams.get("key");
+            if (key) {
+                const info = (await loadSessionInfo(key)) ?? {
+                    sessionKey: key,
+                    username: "",
+                    targetIp: key,
+                    bastionIp: "",
+                    label: key,
+                    connectedAt: Date.now(),
+                };
+                sftpSession = { key, info };
+            }
         } catch (err) {
             console.error("[Home] Failed to load sessions:", err);
             showToast("Failed to load sessions.", "error");
@@ -653,10 +667,21 @@
 {/if}
 
 <style>
+    /* Scopes the SFTP overlay below to this page's content area instead of
+       the whole viewport, so it doesn't paint over the sidebar/tab bar. */
+    main {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
     /* ── App Shell ───────────────────────────────────────────────────────── */
     .app-shell {
         width: 100%;
-        min-height: 100vh;
+        height: 100%;
         display: flex;
         flex-direction: column;
         background: var(--sf-bg-app);

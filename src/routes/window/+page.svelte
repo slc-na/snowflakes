@@ -1,8 +1,11 @@
 <script lang="ts">
     import { onMount } from "svelte";
+    import { invoke } from "@tauri-apps/api/core";
     import TerminalPane from "../../components/terminal/TerminalPane.svelte";
-    import { loadAllSessions } from "../../controller/local";
+    import { loadSessionInfo } from "../../controller/local";
     import type { SessionInfo } from "../../types/settings";
+
+    const WINDOW_STATE_KEY = "snowflakes_window_state";
 
     let sessions = $state<SessionInfo[]>([]);
     let layout = $state("2x2");
@@ -14,8 +17,60 @@
             .map((_, i) => ({ id: i, sessionKey: null })),
     );
 
+    let isRestoring = true;
+
+    function loadSavedWindowState(): { layout: string; paneKeys: (string | null)[] } | null {
+        const raw = localStorage.getItem(WINDOW_STATE_KEY);
+        if (!raw) return null;
+        try {
+            return JSON.parse(raw);
+        } catch {
+            return null;
+        }
+    }
+
+    function saveWindowState() {
+        if (isRestoring) return;
+        localStorage.setItem(
+            WINDOW_STATE_KEY,
+            JSON.stringify({
+                layout,
+                paneKeys: panes.map((p) => p.sessionKey),
+            }),
+        );
+    }
+
+    async function loadActiveSessions() {
+        const keys = await invoke<string[]>("get_active_session");
+        const infos = await Promise.all(keys.map((key) => loadSessionInfo(key)));
+        sessions = infos
+            .filter((s): s is SessionInfo => s !== null)
+            .sort((a, b) =>
+                (b.label || b.targetIp).localeCompare(a.label || a.targetIp),
+            );
+        return new Set(keys);
+    }
+
     onMount(async () => {
-        sessions = await loadAllSessions();
+        const activeKeys = await loadActiveSessions();
+
+        // Restore the previous layout + pane assignments, but only reattach
+        // panes to sessions that are still actually connected on the backend -
+        // a closed/dead session shouldn't reappear as a ghost pane.
+        const saved = loadSavedWindowState();
+        if (saved) {
+            if (saved.layout) layout = saved.layout;
+            const seen = new Set<string>();
+            saved.paneKeys.forEach((key, i) => {
+                // first pane wins, so a duplicate saved by an older build is dropped
+                if (panes[i] && key && activeKeys.has(key) && !seen.has(key)) {
+                    panes[i].sessionKey = key;
+                    seen.add(key);
+                }
+            });
+        }
+
+        isRestoring = false;
     });
 
     const layouts = [
@@ -33,13 +88,46 @@
         panes.slice(0, activeLayout.cols * activeLayout.rows),
     );
 
+    // Keys already claimed by a pane that is currently on screen. One key can only
+    // back one pane: two panes on the same session share a single pty, so input
+    // typed in one gets executed in both.
+    let usedKeys = $derived(
+        new Set(activePanes.map((p) => p.sessionKey).filter((k) => k !== null)),
+    );
+    let availableSessions = $derived(
+        sessions.filter((s) => !usedKeys.has(s.sessionKey)),
+    );
+
+    // Keep only the first pane claiming a key (panes are ordered, active ones first).
+    function dedupePanes(): void {
+        const seen = new Set<string>();
+        for (const pane of panes) {
+            if (!pane.sessionKey) continue;
+            if (seen.has(pane.sessionKey)) {
+                pane.sessionKey = null;
+            } else {
+                seen.add(pane.sessionKey);
+            }
+        }
+    }
+
     function assignSession(paneId: number, e: Event) {
         const select = e.target as HTMLSelectElement;
         panes[paneId].sessionKey = select.value === "" ? null : select.value;
+        saveWindowState();
     }
 
     function clearSession(paneId: number) {
         panes[paneId].sessionKey = null;
+        saveWindowState();
+    }
+
+    function selectLayout(id: string) {
+        layout = id;
+        // a smaller layout can hide a pane; make sure a key parked there can't
+        // collide with a pane that is now visible
+        dedupePanes();
+        saveWindowState();
     }
 </script>
 
@@ -51,7 +139,7 @@
             {#each layouts as l}
                 <button
                     class="layout-btn {layout === l.id ? 'active' : ''}"
-                    onclick={() => (layout = l.id)}
+                    onclick={() => selectLayout(l.id)}
                     title={l.label}
                 >
                     {l.label}
@@ -106,13 +194,18 @@
                                         <option value="" disabled selected>
                                             -- Choose Session --
                                         </option>
-                                        {#each sessions as s (s.sessionKey)}
+                                        {#each availableSessions as s (s.sessionKey)}
                                             <option value={s.sessionKey}>
                                                 {s.label || s.targetIp} ({s.username}@{s.targetIp})
                                             </option>
                                         {/each}
                                     </select>
                                 </div>
+                                {#if availableSessions.length === 0}
+                                    <p class="no-sessions-hint">
+                                        All active sessions are already in use
+                                    </p>
+                                {/if}
                             </div>
                         </div>
                     {/if}
@@ -126,7 +219,7 @@
     .window-manager {
         display: flex;
         flex-direction: column;
-        height: 100vh;
+        height: 100%;
         width: 100%;
         background-color: var(--sf-bg-app);
     }
@@ -225,6 +318,12 @@
 
     .select-wrapper {
         position: relative;
+    }
+
+    .no-sessions-hint {
+        margin: 0;
+        font-size: 12px;
+        color: var(--sf-text-hint, #4a6a8a);
     }
 
     select {
