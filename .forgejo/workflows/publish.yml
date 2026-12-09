@@ -105,6 +105,8 @@ jobs:
             bundle_dir: 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle'
 
     runs-on: host-exec
+    env:
+      RUSTUP_TOOLCHAIN: '1.99.1'
 
     steps:
       - uses: https://github.com/actions/checkout@v4
@@ -114,10 +116,21 @@ jobs:
         with:
           node-version: lts/*
 
-      - name: install Rust stable
-        uses: https://github.com/dtolnay/rust-toolchain@stable
+      - name: install Rust 1.99.1
+        uses: https://github.com/dtolnay/rust-toolchain@master
         with:
+          toolchain: '1.99.1'
           targets: ${{ matrix.target_os == 'windows' && 'x86_64-pc-windows-msvc' || '' }}
+
+      - name: verify Rust version
+        shell: bash
+        run: |
+          RUSTC_VERSION=$(rustc --version)
+          echo "Using $RUSTC_VERSION"
+          case "$RUSTC_VERSION" in
+            "rustc 1.99.1 "*) ;;
+            *) echo "Expected rustc 1.99.1, got: $RUSTC_VERSION" >&2; exit 1 ;;
+          esac
 
       # On a host runner, packages persist between runs, so only install what is missing.
       # Needs root or passwordless sudo ("sudo -n" fails fast instead of hanging on a prompt).
