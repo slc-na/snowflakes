@@ -142,7 +142,8 @@ jobs:
           if [ "$(id -u)" -eq 0 ]; then SUDO=""; fi
           MISSING=""
           for p in build-essential curl wget file libssl-dev libxdo-dev \
-                   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf; do
+                   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+                   patchelf xdg-utils desktop-file-utils squashfs-tools; do
             dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"
           done
           if [ -n "$MISSING" ]; then
@@ -185,11 +186,29 @@ jobs:
         run: |
           rm -rf "${{ matrix.bundle_dir }}" dist/release
 
+      - name: Create .env file
+        shell: bash
+        run: |
+          echo "PORT_TEMP_SERVER=${{ vars.PORT_TEMP_SERVER }}" > .env
+          echo "CLIENT_ID=${{ vars.CLIENT_ID }}" >> .env
+          echo "REDIRECT_URI=${{ vars.REDIRECT_URI }}" >> .env
+          echo "SCOPE=${{ vars.SCOPE }}" >> .env
+          echo "RESPONSE_TYPE=${{ vars.RESPONSE_TYPE }}" >> .env
+          echo "STATE=${{ vars.STATE }}" >> .env
+          echo "SECRET_KEY=${{ vars.SECRET_KEY }}" >> .env
+          echo "BASE_URI=${{ vars.BASE_URI }}" >> .env
+          echo "OAUTH_URL=${{ vars.OAUTH_URL }}" >> .env
+          echo "BACKEND_URL=${{ vars.BACKEND_URL }}" >> .env
+          echo "BASTION_IP=${{ vars.BASTION_IP }}" >> .env
+          echo "GUACAMOLE_URL=${{ vars.GUACAMOLE_URL }}" >> .env
+
       - name: build tauri app
         shell: bash
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
           NODE_TLS_REJECT_UNAUTHORIZED: '0'
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- ${{ matrix.args }}
 
       - name: stage release artifacts
