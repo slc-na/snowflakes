@@ -142,7 +142,8 @@ jobs:
           if [ "$(id -u)" -eq 0 ]; then SUDO=""; fi
           MISSING=""
           for p in build-essential curl wget file libssl-dev libxdo-dev \
-                   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf; do
+                   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+                   patchelf xdg-utils desktop-file-utils squashfs-tools; do
             dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"
           done
           if [ -n "$MISSING" ]; then
